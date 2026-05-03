@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 2.8.0 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.10 FATAL_ERROR)
 
 set(CMAKE_COLOR_MAKEFILE ON)
 
@@ -13,6 +13,11 @@ if(NOT PostgreSQL_FOUND)
     message(FATAL_ERROR " Please check your PostgreSQL installation.")
 endif(NOT PostgreSQL_FOUND)
 
+# Find PostgreSQL server include directory
+execute_process(
+    COMMAND pg_config --includedir-server
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    OUTPUT_VARIABLE PostgreSQL_TYPE_INCLUDE_DIR)
 
 include_directories(${PostgreSQL_INCLUDE_DIRS} ${PostgreSQL_TYPE_INCLUDE_DIR})
 link_directories(${PostgreSQL_LIBRARY_DIRS})

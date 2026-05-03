@@ -1,22 +1,23 @@
 # pg_jieba
 [![Lang](https://img.shields.io/badge/Language-C%2FC%2B%2B-green.svg)]()
 [![BSD](https://img.shields.io/badge/License-BSD-green.svg)]()
-[![Extension](https://img.shields.io/badge/PostgreSQL_9.x-Extension-green.svg)]()
-[![Extension](https://img.shields.io/badge/PostgreSQL_10.x-Extension-green.svg)]()
-[![Extension](https://img.shields.io/badge/PostgreSQL_11.x-Extension-green.svg)]()
+[![Extension](https://img.shields.io/badge/PostgreSQL_18.x-Extension-green.svg)]()
 
 pg_jieba is a PostgreSQL extension for full-text search of Chinese. 
-It is a fork of [pg_jieba](https://github.com/jaiminpan/pg_jieba) with some improvements.
-Dictionary reloading no longer requires a restart, just execute `select pg_reload_conf();`.
-Support loading dictionary from table.
-To support loading the dictionary from a table, you need to add `include_if_exists = 'jieba.conf'` to `postgresql.conf`.
+It is a fork of [spkinger/pg_jieba](https://github.com/spkinger/pg_jieba), which is itself a fork of [jaiminpan/pg_jieba](https://github.com/jaiminpan/pg_jieba), with the following improvements:
+- Dictionary reloading no longer requires a restart, just execute `select pg_reload_conf();`
+- Support loading dictionary from table (requires `shared_preload_libraries = 'pg_jieba'` in `postgresql.conf`)
+- Updated to libjieba v5.6.7
+- PostgreSQL 18 compatibility (code updated for PG18 API changes)
 
 
 ## NOTE
-It is tested on [![Extension](https://img.shields.io/badge/PostgreSQL9.6.3-CentOS_7-green.svg)]() [![Extension](https://img.shields.io/badge/PostgreSQL11.1-MacOS_Mojave-green.svg)]()  
+It is tested on [![Extension](https://img.shields.io/badge/PostgreSQL18.3-Debian_13-green.svg)]()  
 
 **This branch require C++11(gcc4.8+), because the new version of cppjieba upgrade to C++11.**  
 **If the OS compiler did not support C++11, please try old version of pg_jieba as branch v1.0.1**
+
+**Note:** This version has been updated to work with PostgreSQL 18. The `pqsignal` API change in PG18 (returns void instead of handler pointer) required code modifications. The extension now requires `shared_preload_libraries = 'pg_jieba'` in `postgresql.conf` for full functionality.
 
 
 PREPARE
@@ -39,15 +40,20 @@ Install Postgres:
 
 * Option:
   Debian:
-  ```
-  # for pg15
-  sudo apt-get install make gcc postgresql-server-dev-15 g++ git cmake libpq5=15.10-1.pgdg110+1 libpq-dev=15.10-1.pgdg110+1 libkrb5-dev
-  ```
+   ```
+   # for pg15
+   sudo apt-get install make gcc postgresql-server-dev-15 g++ git cmake libpq5=15.10-1.pgdg110+1 libpq-dev=15.10-1.pgdg110+1 libkrb5-dev
+   ```
 
-  ```
-  # if libpq5=15.10-1.pgdg110+1 is not exist, you can search it.
-  apt list -a libpq5
-  ```
+   ```
+   # for pg18
+   sudo apt-get install make gcc postgresql-server-dev-18 g++ git cmake libkrb5-dev
+   ```
+
+   ```
+   # if libpq5=15.10-1.pgdg110+1 is not exist, you can search it.
+   apt list -a libpq5
+   ```
 
 INSTALL
 -------
@@ -55,8 +61,10 @@ INSTALL
 #### 1. Downloads
 
   ```
-  git clone https://github.com/jaiminpan/pg_jieba
+  git clone https://github.com/spkinger/pg_jieba
   ```
+
+  Note: This repository is a fork of [spkinger/pg_jieba](https://github.com/spkinger/pg_jieba), which is based on [jaiminpan/pg_jieba](https://github.com/jaiminpan/pg_jieba).
 
 #### 2. Init submodule
   ```
@@ -86,12 +94,16 @@ INSTALL
   A: Try cmd as following  
      `cmake -DCMAKE_PREFIX_PATH=/PATH/TO/PGSQL_INSTALL_DIR ..`
 
-  Q: Ubuntu, To specify version of pg(missing: PostgreSQL_TYPE_INCLUDE_DIR)  
-  A: `cmake -DPostgreSQL_TYPE_INCLUDE_DIR=/usr/include/postgresql/10/server ..`  
+   Q: Ubuntu, To specify version of pg(missing: PostgreSQL_TYPE_INCLUDE_DIR)  
+   A: `cmake -DPostgreSQL_TYPE_INCLUDE_DIR=/usr/include/postgresql/18/server ..`  
+   Note: The updated CMakeLists.txt should automatically detect this, but you can specify it manually if needed.
 
-  Q: In some OS such as Ubuntu.  
-  A: Try cmd as following  
-     `cmake -DCMAKE_CXX_FLAGS="-Wall -std=c++11" ..`
+   Q: In some OS such as Ubuntu.  
+   A: Try cmd as following  
+      `cmake -DCMAKE_CXX_FLAGS="-Wall -std=c++11" ..`
+
+   Q: PostgreSQL 18 compatibility  
+   A: pg_jieba now supports PostgreSQL 18. If you encounter build issues, ensure `libkrb5-dev` is installed for GSSAPI headers. The `shared_preload_libraries = 'pg_jieba'` must be set in `postgresql.conf` for full functionality.
 
 
 HOW TO USE & EXAMPLE
@@ -103,14 +115,14 @@ HOW TO USE & EXAMPLE
   CREATE EXTENSION
 
   jieba=# select * from to_tsquery('jiebacfg', '是拖拉机学院手扶拖拉机专业的。不用多久，我就会升职加薪，当上CEO，走上人生巅峰。');
-                                          to_tsquery
------------------------------------------------------------------------------------------------
- '拖拉机' & '学院' & '手扶拖拉机' & '专业' & '不用' & '多久' & '会' & '升职' & '加薪' & '当上' & 'ceo' & '走上' & '人生' & '巅峰'
+                                                                         to_tsquery                                                                         
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ '拖拉机' <-> '学院' <-> '手扶拖拉机' <-> '专业' <3> '不用' <-> '多久' <4> '会' <-> '升职' <-> '加薪' <2> '当上' <-> 'ceo' <2> '走上' <-> '人生' <-> '巅峰'
 (1 row)
 
   jieba=# select * from to_tsvector('jiebacfg', '是拖拉机学院手扶拖拉机专业的。不用多久，我就会升职加薪，当上CEO，走上人生巅峰。');
-                                            to_tsvector
------------------------------------------------------------------------------------------------------
+                                                                to_tsvector                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
  'ceo':18 '不用':8 '专业':5 '人生':21 '会':13 '加薪':15 '升职':14 '多久':9 '学院':3 '巅峰':22 '当上':17 '手扶拖拉机':4 '拖拉机':2 '走上':20
 (1 row)
   ```
@@ -166,27 +178,27 @@ jieba=# select * from ts_debug('jiebacfg', '是拖拉机学院手扶拖拉机专
 
 | Config   | Statment                                             | Result                                                       |
 | -------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| jiebamp  | 我来到北京清华大学                                   | '来到' & '北京' & '清华大学'                                 |
-| jiebamp  | 他来到了网易杭研大厦                                 | '来到' & '网易' & '杭' & '研' & '大厦'                       |
-| jiebamp  | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '明' & '硕士' & '毕业' & '中国科学院' & '计算所' & '日本京都大学' & '深造' |
+| jiebamp  | 我来到北京清华大学                                   | '来到' <-> '北京' <-> '清华大学'                                 |
+| jiebamp  | 他来到了网易杭研大厦                                 | '来到' <-> '网易' <-> '杭' <-> '研' <-> '大厦'                       |
+| jiebamp  | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '明' <-> '硕士' <-> '毕业' <-> '中国科学院' <-> '计算所' <-> '日本京都大学' <-> '深造' |
 
 | Config   | Statment                                             | Result                                                       |
 | -------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| jiebahmm | 我来到北京清华大学                                   | '我来' & '北京' & '清华大学'                                 |
-| jiebahmm | 他来到了网易杭研大厦                                 | '他来' & '网易' & '杭' & '研大厦'                            |
-| jiebahmm | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '小明' & '硕士' & '毕业于' & '中国' & '科学院' & '计算' & '日' & '本京' & '大学' & '深造' |
+| jiebahmm | 我来到北京清华大学                                   | '我来' <-> '北京' <-> '清华大学'                                 |
+| jiebahmm | 他来到了网易杭研大厦                                 | '他来' <-> '网易' <-> '杭' <-> '研大厦'                            |
+| jiebahmm | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '小明' <-> '硕士' <-> '毕业于' <-> '中国' <-> '科学院' <-> '计算' <-> '日' <-> '本京' <-> '大学' <-> '深造' |
 
 | Config   | Statment                                             | Result                                                       |
 | -------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| jiebacfg | 我来到北京清华大学                                   | '来到' & '北京' & '清华大学'                                 |
-| jiebacfg | 他来到了网易杭研大厦                                 | '来到' & '网易' & '杭研' & '大厦'                            |
-| jiebacfg | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '小明' & '硕士' & '毕业' & '中国科学院' & '计算所' & '日本京都大学' & '深造' |
+| jiebacfg | 我来到北京清华大学                                   | '来到' <-> '北京' <-> '清华大学'                                 |
+| jiebacfg | 他来到了网易杭研大厦                                 | '来到' <-> '网易' <-> '杭研' <-> '大厦'                            |
+| jiebacfg | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '小明' <-> '硕士' <-> '毕业' <-> '中国科学院' <-> '计算所' <-> '日本京都大学' <-> '深造' |
 
 | Config   | Statment                                             | Result                                                       |
 | -------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| jiebaqry | 我来到北京清华大学                                   | '来到' & '北京' & '清华' & '华大' & '大学' & '清华大学'      |
-| jiebaqry | 他来到了网易杭研大厦                                 | '来到' & '网易' & '杭研' & '大厦'                            |
-| jiebaqry | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '小明' & '硕士' & '毕业' & '中国' & '科学' & '学院' & '科学院' & '中国科学院' & '计算' & '计算所' & '日本' & '京都' & '大学' & '日本京都大学' & '深造' |
+| jiebaqry | 我来到北京清华大学                                   | '来到' <-> '北京' <-> '清华' <-> '华大' <-> '大学' <-> '清华大学'      |
+| jiebaqry | 他来到了网易杭研大厦                                 | '来到' <-> '网易' <-> '杭研' <-> '大厦'                            |
+| jiebaqry | 小明硕士毕业于中国科学院计算所，后在日本京都大学深造 | '小明' <-> '硕士' <-> '毕业' <-> '中国' <-> '科学' <-> '学院' <-> '科学院' <-> '中国科学院' <-> '计算' <-> '计算所' <-> '日本' <-> '京都' <-> '大学' <-> '日本京都大学' <-> '深造' |
 
 
 ## USER DEFINED DICTIONARY
@@ -245,7 +257,7 @@ You can test for result by [test link] (Suggest opened by Chrome)
 
 ## Package Dependency
 
-* cppjieba v5.1
+* cppjieba v5.6.7
 
 ## Docker
 There is [docker file] by @ssfdust.
@@ -280,10 +292,14 @@ select jieba_dict_remove_table('test_dict');
 
 [jieba] project by SunJunyi  
 [CppJieba] project by WuYanyi  
+[pg_jieba (jaiminpan)] original fork by Jaimin Pan  
+[pg_jieba (spkinger)] fork by spkinger  
 
-[history]:https://github.com/jaiminpan/pg_jieba/blob/master/HISTORY
+[history]:https://github.com/spkinger/pg_jieba/blob/master/HISTORY
 [test link]:http://cppjieba-webdemo.herokuapp.com/
 [dict.367W.utf8]:https://github.com/qinwf/BigDict
 [CppJieba]:https://github.com/yanyiwu/cppjieba
 [jieba]:https://github.com/fxsjy/jieba
 [docker file]:https://cloud.docker.com/repository/docker/ssfdust/psql_jieba_swsc/general
+[spkinger/pg_jieba]:https://github.com/spkinger/pg_jieba
+[jaiminpan/pg_jieba]:https://github.com/jaiminpan/pg_jieba
