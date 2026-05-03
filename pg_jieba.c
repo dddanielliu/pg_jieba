@@ -121,12 +121,8 @@ static char* jieba_get_tsearch_config_filename(const char *basename, const char 
 static char* jieba_get_data_path_dict_filename(const char *basename, const char *extension);
 /* 添加信号处理函数声明 */
 static void pg_jieba_sighup_handler(SIGNAL_ARGS);
-/* 保存之前的 SIGHUP 处理函数 */
-static void (*prev_sighup_handler) (SIGNAL_ARGS) = NULL;
 /* 添加信号处理函数声明 */
 static void pg_jieba_backend_sighup_handler(SIGNAL_ARGS);
-/* 保存之前的 SIGHUP 处理函数 */
-static void (*prev_sighup_handler_backend) (SIGNAL_ARGS) = NULL;
 /* 保存原始的 ClientAuthentication_hook */
 static ClientAuthentication_hook_type prev_ClientAuthentication = NULL;
 /* 登录成功后注册信号处理器 */
@@ -194,7 +190,7 @@ _PG_init(void)
 	prev_ClientAuthentication = ClientAuthentication_hook;
 	ClientAuthentication_hook = jieba_client_authentication;
 
-	prev_sighup_handler = pqsignal(SIGHUP, pg_jieba_sighup_handler);
+	pqsignal(SIGHUP, pg_jieba_sighup_handler);
 
 	userDictsValid = false;
 	recompute_dicts_path();
@@ -1088,7 +1084,6 @@ pg_jieba_sighup_handler(SIGNAL_ARGS)
 {
 	ErrorData  *edata;
 	uint32_t   global_version;
-	bool       is_refresh = false;
 
     PG_TRY();
     {
@@ -1104,13 +1099,7 @@ pg_jieba_sighup_handler(SIGNAL_ARGS)
 			{
 				elog(LOG, "pg_jieba: Postmaster pid = %d, received signal, from version %u to %u ~", MyProcPid, local_version, global_version);
 				jieba_refresh_dictionary(global_version);
-				is_refresh = true;
 			}
-		}
-		/* 隔离pg reload事件和jieba刷新词典事件 */
-		if (!is_refresh && prev_sighup_handler)
-		{
-			prev_sighup_handler(postgres_signal_arg);
 		}
     }
     PG_CATCH();
@@ -1124,7 +1113,7 @@ pg_jieba_sighup_handler(SIGNAL_ARGS)
              edata->sqlerrcode,
              edata->filename,
              edata->lineno);
-             
+              
         FreeErrorData(edata);
         FlushErrorState();
     }
@@ -1139,7 +1128,6 @@ pg_jieba_backend_sighup_handler(SIGNAL_ARGS)
 {
     ErrorData  *edata;
 	uint32_t   global_version;
-	bool       is_refresh = false;
 
     PG_TRY();
 	{
@@ -1155,13 +1143,7 @@ pg_jieba_backend_sighup_handler(SIGNAL_ARGS)
 			{
 				elog(LOG, "pg_jieba: Backend process pid = %d, received signal, from version %u to %u ~", MyProcPid, local_version, global_version);
 				jieba_refresh_dictionary(global_version);
-				is_refresh = true;
 			}
-		}
-		/* 隔离pg reload事件和jieba刷新词典事件 */
-		if (!is_refresh && prev_sighup_handler_backend)
-		{
-			prev_sighup_handler_backend(postgres_signal_arg);
 		}
 	}
     PG_CATCH();
@@ -1199,7 +1181,7 @@ jieba_client_authentication(Port *port, int status)
             local_version = shared_state->global_version;
             LWLockRelease(shared_state->lock);
         }
-        prev_sighup_handler_backend = pqsignal(SIGHUP, pg_jieba_backend_sighup_handler);
+        pqsignal(SIGHUP, pg_jieba_backend_sighup_handler);
     }
 
     /* 调用原始的 ClientAuthentication_hook（如果存在） */
